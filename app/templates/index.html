@@ -1,0 +1,174 @@
+{% extends "base.html" %}
+{% block title %}Capture · {{ settings.app.title }}{% endblock %}
+
+{% block content %}
+<section class="capture-layout">
+  <aside class="capture-intro">
+    <div class="eyebrow"><span></span> Acquisition workspace</div>
+    <h1>Turn the physical world into <em>clean data.</em></h1>
+    <p>{{ settings.app.subtitle }}</p>
+
+    <div class="stats-row">
+      <div>
+        <strong id="record-count">{{ record_count }}</strong>
+        <span>records saved</span>
+      </div>
+      <div>
+        <strong>{{ settings.fields | length }}</strong>
+        <span>configured fields</span>
+      </div>
+    </div>
+
+    <div class="workflow-card">
+      <span class="workflow-number">01</span>
+      <div><strong>Frame it</strong><small>Take a clear, well-lit photo.</small></div>
+      <span class="workflow-number">02</span>
+      <div><strong>Describe it</strong><small>Enter the configured measurements.</small></div>
+      <span class="workflow-number">03</span>
+      <div><strong>Save it</strong><small>Your image and record stay linked.</small></div>
+    </div>
+  </aside>
+
+  <section class="form-shell">
+    <div class="section-heading">
+      <div>
+        <span class="kicker">New observation</span>
+        <h2>Capture a record</h2>
+      </div>
+      <span class="schema-chip">Schema v{{ settings.dataset.schema_version }}</span>
+    </div>
+
+    <form id="capture-form" enctype="multipart/form-data" novalidate>
+      {% for field in settings.fields %}
+        {% if field.type == "image" %}
+          <div class="field-group image-field" data-image-field="{{ field.name }}">
+            <label class="field-label">{{ field.label }}{% if field.required %}<span>*</span>{% endif %}</label>
+            <div class="image-picker">
+              <input
+                class="native-file-input"
+                id="{{ field.name }}"
+                name="{{ field.name }}"
+                type="file"
+                accept="{{ field.accept | default('image/*') }}"
+                {% if field.capture %}capture="{{ field.capture }}"{% endif %}
+                {% if field.required %}required{% endif %}
+              >
+              <div class="image-empty">
+                <span class="camera-orbit">
+                  <svg viewBox="0 0 24 24"><path d="M4 7h3l1.3-2h7.4L17 7h3v12H4V7Zm8 9.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm0-2a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Z"/></svg>
+                </span>
+                <strong>Photograph the object</strong>
+                <p>Use your camera or select an image from this device.</p>
+                <div class="image-actions">
+                  <label class="button button-primary" for="{{ field.name }}">
+                    <svg viewBox="0 0 24 24"><path d="M4 7h3l1.3-2h7.4L17 7h3v12H4V7Zm8 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"/></svg>
+                    Take or choose photo
+                  </label>
+                  <button class="button button-ghost live-camera-button" type="button" data-camera-for="{{ field.name }}">
+                    Live camera
+                  </button>
+                </div>
+              </div>
+              <div class="image-preview" hidden>
+                <img alt="Selected image preview">
+                <div class="preview-bar">
+                  <div><strong>Ready to save</strong><span class="preview-meta"></span></div>
+                  <button class="icon-button clear-image" type="button" aria-label="Remove image">
+                    <svg viewBox="0 0 24 24"><path d="M7 6V4h10v2h4v2h-2v12H5V8H3V6h4Zm2 2v10h6V8H9Z"/></svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+            {% if field.help %}<small class="field-help">{{ field.help }}</small>{% endif %}
+          </div>
+        {% else %}
+          {% set has_default = 'default' in field %}
+          <div class="field-group {{ 'field-wide' if field.type == 'textarea' else '' }}">
+            <label class="field-label" for="{{ field.name }}">
+              {{ field.label }}{% if field.required %}<span>*</span>{% endif %}
+            </label>
+
+            {% if field.type == "select" %}
+              <div class="select-wrap">
+                <select id="{{ field.name }}" name="{{ field.name }}" {% if field.required %}required{% endif %}>
+                  <option value="" {% if not has_default %}selected{% endif %}>{{ field.placeholder | default('Select an option') }}</option>
+                  {% for option in field.options %}
+                    <option value="{{ option.value }}" {% if has_default and option.value == field['default'] %}selected{% endif %}>{{ option.label }}</option>
+                  {% endfor %}
+                </select>
+                <svg viewBox="0 0 24 24"><path d="m7 9 5 5 5-5H7Z"/></svg>
+              </div>
+            {% elif field.type == "multiselect" %}
+              <input type="hidden" name="{{ field.name }}__present" value="1">
+              <select id="{{ field.name }}" name="{{ field.name }}" multiple {% if field.required %}required{% endif %}>
+                {% for option in field.options %}
+                  <option value="{{ option.value }}" {% if has_default and option.value in field['default'] %}selected{% endif %}>{{ option.label }}</option>
+                {% endfor %}
+              </select>
+            {% elif field.type == "textarea" %}
+              <textarea
+                id="{{ field.name }}"
+                name="{{ field.name }}"
+                rows="{{ field.rows | default(3) }}"
+                placeholder="{{ field.placeholder | default('') }}"
+                {% if field.required %}required{% endif %}
+              >{% if has_default %}{{ field['default'] }}{% endif %}</textarea>
+            {% elif field.type == "checkbox" %}
+              <label class="check-control">
+                <input type="hidden" name="{{ field.name }}__present" value="1">
+                <input id="{{ field.name }}" name="{{ field.name }}" type="checkbox" value="true" {% if has_default and field['default'] %}checked{% endif %}>
+                <span></span>{{ field.checkbox_label | default(field.label) }}
+              </label>
+            {% else %}
+              <div class="input-wrap">
+                <input
+                  id="{{ field.name }}"
+                  name="{{ field.name }}"
+                  type="{{ 'datetime-local' if field.type == 'datetime' else field.type }}"
+                  {% if has_default %}value="{{ field['default'] }}"{% endif %}
+                  placeholder="{{ field.placeholder | default('') }}"
+                  {% if field.min is defined %}min="{{ field.min }}"{% endif %}
+                  {% if field.max is defined %}max="{{ field.max }}"{% endif %}
+                  {% if field.step is defined %}step="{{ field.step }}"{% endif %}
+                  {% if field.required %}required{% endif %}
+                >
+                {% if field.unit %}<span class="input-unit">{{ field.unit }}</span>{% endif %}
+              </div>
+            {% endif %}
+            {% if field.help %}<small class="field-help">{{ field.help }}</small>{% endif %}
+          </div>
+        {% endif %}
+      {% endfor %}
+
+      <div class="form-footer">
+        <p><svg viewBox="0 0 24 24"><path d="M12 2 4 5v6c0 5 3.4 9.7 8 11 4.6-1.3 8-6 8-11V5l-8-3Zm0 4 4 1.5V11c0 3.2-1.8 6.3-4 7.5-2.2-1.2-4-4.3-4-7.5V7.5L12 6Z"/></svg> Stored locally on this server</p>
+        <button class="button button-save" type="submit">
+          <span>Save observation</span>
+          <svg viewBox="0 0 24 24"><path d="m13 5 7 7-7 7v-4H4v-6h9V5Z"/></svg>
+        </button>
+      </div>
+    </form>
+  </section>
+</section>
+{% endblock %}
+
+{% block overlays %}
+<dialog id="camera-dialog" class="camera-dialog">
+  <div class="camera-topbar">
+    <div><span class="live-dot"></span><strong>Live camera</strong></div>
+    <button class="icon-button" type="button" data-close-camera aria-label="Close camera">
+      <svg viewBox="0 0 24 24"><path d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4 6.4 5Z"/></svg>
+    </button>
+  </div>
+  <div class="camera-viewport">
+    <video autoplay playsinline muted></video>
+    <div class="camera-guide"><span></span><span></span><span></span><span></span></div>
+  </div>
+  <div class="camera-controls">
+    <span>Center the object in frame</span>
+    <button class="shutter-button" type="button" aria-label="Take photo"><i></i></button>
+    <button class="switch-camera-button" type="button">Flip</button>
+  </div>
+  <canvas hidden></canvas>
+</dialog>
+{% endblock %}

@@ -1,0 +1,187 @@
+{% extends "base.html" %}
+{% block title %}Records · {{ settings.app.title }}{% endblock %}
+
+{% block content %}
+<section class="records-page">
+  <div class="records-header">
+    <div>
+      <div class="eyebrow"><span></span> Dataset library</div>
+      <h1>Your captured records</h1>
+      <p>Review images and annotations, or export the complete dataset as JSON.</p>
+    </div>
+    <a class="button button-primary export-button" href="/api/export">
+      <svg viewBox="0 0 24 24"><path d="M11 3h2v10l3.5-3.5 1.4 1.4L12 16.8l-5.9-5.9 1.4-1.4L11 13V3ZM5 19h14v2H5v-2Z"/></svg>
+      Export JSON
+    </a>
+  </div>
+
+  <div class="records-toolbar">
+    <label class="search-box">
+      <svg viewBox="0 0 24 24"><path d="M10.5 4a6.5 6.5 0 1 1-4.1 11.5L3 19l-1.4-1.4L5 14.2A6.5 6.5 0 0 1 10.5 4Zm0 2a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9Z"/></svg>
+      <input id="record-search" type="search" placeholder="Search values or record ID…">
+    </label>
+    <span><strong id="visible-count">{{ records | length }}</strong> of {{ record_count }} records</span>
+  </div>
+
+  <div class="record-grid" id="record-grid">
+    {% for record in records %}
+      <article class="record-card" data-record-id="{{ record.id }}" data-search="{{ record.id }} {{ record['values'] | tojson | forceescape }}">
+        {% set first_image = record['images'].values() | first %}
+        {% set category_value = record['values'].get('category') %}
+        <div class="record-image">
+          {% if first_image %}
+            <img src="{{ first_image.url }}" alt="Captured object" loading="lazy">
+          {% else %}
+            <div class="missing-image">No image</div>
+          {% endif %}
+          <span class="record-state {{ 'record-state-missing' if not category_value else '' }}">
+            {% if category_value %}
+              {{ field_options.get('category', {}).get(category_value, category_value | replace('_', ' ') | title) }}
+            {% else %}
+              Needs category
+            {% endif %}
+          </span>
+        </div>
+        <div class="record-body">
+          <div class="record-time" data-date="{{ record.created_at }}">{{ record.created_at }}</div>
+          <dl>
+            {% for name, value in record['values'].items() %}
+              {% if value is not none and value != '' %}
+                <div>
+                  <dt>{{ field_labels.get(name, name | replace('_', ' ') | title) }}</dt>
+                  <dd>
+                    {% if value is iterable and value is not string %}
+                      {{ value | join(', ') }}
+                    {% elif value is string and field_options.get(name) %}
+                      {{ field_options.get(name, {}).get(value, value) }}
+                    {% else %}
+                      {{ value }}
+                    {% endif %}
+                    {% for field in settings.fields %}{% if field.name == name and field.unit %}<small>{{ field.unit }}</small>{% endif %}{% endfor %}
+                  </dd>
+                </div>
+              {% endif %}
+            {% endfor %}
+          </dl>
+          <div class="record-footer">
+            <code>{{ record.id[:8] }}</code>
+            <div class="record-actions">
+              <button class="edit-record" type="button" data-edit-record="{{ record.id }}">
+                <svg viewBox="0 0 24 24"><path d="m15.8 4.2 4 4L8 20H4v-4L15.8 4.2Zm0 2.8L6 16.8V18h1.2L17 8.2 15.8 7Z"/></svg>
+                Edit
+              </button>
+              <button class="delete-record" type="button" data-delete-record="{{ record.id }}">
+                <svg viewBox="0 0 24 24"><path d="M7 6V4h10v2h4v2h-2v12H5V8H3V6h4Zm2 2v10h6V8H9Z"/></svg>
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      </article>
+    {% else %}
+      <div class="empty-state">
+        <span class="camera-orbit"><svg viewBox="0 0 24 24"><path d="M4 7h3l1.3-2h7.4L17 7h3v12H4V7Zm8 9.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"/></svg></span>
+        <h2>No records yet</h2>
+        <p>Your first captured observation will appear here.</p>
+        <a class="button button-primary" href="/">Capture your first record</a>
+      </div>
+    {% endfor %}
+  </div>
+
+  <div class="no-results" hidden>
+    <h2>No matching records</h2>
+    <p>Try a different search phrase.</p>
+  </div>
+</section>
+{% endblock %}
+
+{% block overlays %}
+<dialog id="edit-record-dialog" class="edit-record-dialog">
+  <div class="edit-dialog-header">
+    <div>
+      <span class="kicker">Existing observation</span>
+      <h2>Edit record</h2>
+      <code id="edit-record-code"></code>
+    </div>
+    <button class="icon-button" type="button" data-close-edit aria-label="Close edit dialog">
+      <svg viewBox="0 0 24 24"><path d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4 6.4 5Z"/></svg>
+    </button>
+  </div>
+
+  <div class="edit-dialog-layout">
+    <aside class="edit-image-panel">
+      <img id="edit-record-image" alt="Record image">
+      <p>The original image stays attached to this record.</p>
+    </aside>
+
+    <form id="edit-record-form">
+      {% for field in settings.fields %}
+        {% if field.type != "image" %}
+          <div class="edit-field {{ 'edit-field-wide' if field.type == 'textarea' else '' }}">
+            <label class="field-label" for="edit_{{ field.name }}">
+              {{ field.label }}{% if field.required %}<span>*</span>{% endif %}
+            </label>
+
+            {% if field.type == "select" %}
+              <div class="select-wrap">
+                <select id="edit_{{ field.name }}" name="{{ field.name }}" data-edit-field="{{ field.name }}" {% if field.required %}required{% endif %}>
+                  <option value="">{{ field.placeholder | default('Select an option') }}</option>
+                  {% for option in field.options %}
+                    <option value="{{ option.value }}">{{ option.label }}</option>
+                  {% endfor %}
+                </select>
+                <svg viewBox="0 0 24 24"><path d="m7 9 5 5 5-5H7Z"/></svg>
+              </div>
+            {% elif field.type == "multiselect" %}
+              <input type="hidden" name="{{ field.name }}__present" value="1">
+              <select id="edit_{{ field.name }}" name="{{ field.name }}" data-edit-field="{{ field.name }}" multiple {% if field.required %}required{% endif %}>
+                {% for option in field.options %}
+                  <option value="{{ option.value }}">{{ option.label }}</option>
+                {% endfor %}
+              </select>
+            {% elif field.type == "textarea" %}
+              <textarea
+                id="edit_{{ field.name }}"
+                name="{{ field.name }}"
+                data-edit-field="{{ field.name }}"
+                rows="{{ field.rows | default(3) }}"
+                placeholder="{{ field.placeholder | default('') }}"
+                {% if field.required %}required{% endif %}
+              ></textarea>
+            {% elif field.type == "checkbox" %}
+              <input type="hidden" name="{{ field.name }}__present" value="1">
+              <label class="check-control">
+                <input id="edit_{{ field.name }}" name="{{ field.name }}" data-edit-field="{{ field.name }}" type="checkbox" value="true">
+                <span></span>{{ field.checkbox_label | default(field.label) }}
+              </label>
+            {% else %}
+              <div class="input-wrap">
+                <input
+                  id="edit_{{ field.name }}"
+                  name="{{ field.name }}"
+                  data-edit-field="{{ field.name }}"
+                  type="{{ 'datetime-local' if field.type == 'datetime' else field.type }}"
+                  placeholder="{{ field.placeholder | default('') }}"
+                  {% if field.min is defined %}min="{{ field.min }}"{% endif %}
+                  {% if field.max is defined %}max="{{ field.max }}"{% endif %}
+                  {% if field.step is defined %}step="{{ field.step }}"{% endif %}
+                  {% if field.required %}required{% endif %}
+                >
+                {% if field.unit %}<span class="input-unit">{{ field.unit }}</span>{% endif %}
+              </div>
+            {% endif %}
+          </div>
+        {% endif %}
+      {% endfor %}
+
+      <div class="edit-form-footer">
+        <button class="button button-ghost" type="button" data-close-edit>Cancel</button>
+        <button class="button button-save" type="submit">
+          <span>Save changes</span>
+          <svg viewBox="0 0 24 24"><path d="M5 3h12l2 2v16H5V3Zm2 2v14h10V6.2L15.8 5H15v5H8V5H7Zm3 0v3h3V5h-3Zm-1 8h6v4H9v-4Z"/></svg>
+        </button>
+      </div>
+    </form>
+  </div>
+</dialog>
+{% endblock %}

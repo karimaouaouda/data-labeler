@@ -1,0 +1,106 @@
+app:
+  title: Droven Dataset Capture
+  subtitle: Capture images and structured measurements in one clean workflow.
+
+dataset:
+  name: waste_mass_dataset
+  schema_version: 1
+
+storage:
+  # Choose "json" for a portable JSON array or "mysql" for relational storage.
+  backend: json
+  json_path: data/records.json
+  media_dir: data/images
+
+  # Used when backend is "mysql". DATASET_DATABASE_URL overrides this value.
+  database_url: mysql+pymysql://root:password@127.0.0.1:3306/dataset_capture
+
+uploads:
+  max_image_mb: 15
+  allowed_formats: [JPEG, PNG, WEBP]
+
+# Supported types:
+# image, text, textarea, number, select, multiselect, checkbox, date, datetime
+fields:
+  - name: image
+    label: Object image
+    type: image
+    required: true
+    accept: image/*
+    capture: environment
+    help: Use the rear camera or choose an existing image.
+
+  - name: category
+    label: Category
+    type: select
+    required: true
+    placeholder: Select a category
+    options:
+      - value: plastic_bottle
+        label: plastic bottle
+      - value: metal_can
+        label: metal can
+      - value: paper_cardboard
+        label: Paper Cardboard
+      - value: glass
+        label: Glass
+      - value: rigid_plastic
+        label: Rigid Plastic
+      - value: plastic_bag
+        label: Plastic Bag
+      - value: organic_waste
+        label: Organic Waste
+      - value: mixed_waste
+        label: Mixed Waste
+
+    default: paper_cardboard
+
+  - name: mass_g
+    label: Mass
+    type: number
+    required: true
+    min: 0
+    step: 0.1
+    unit: g
+    placeholder: "125.4"
+
+  - name: state
+    label: Object state
+    type: select
+    required: true
+    placeholder: Select a state
+    options:
+      - value: normal
+        label: Normal
+      - value: crash
+        label: Crashed
+      - value: hollow
+        label: Hollow
+
+    default_value: normal
+
+  - name: width_cm
+    label: Width
+    type: number
+    required: true
+    min: 0
+    step: 0.1
+    unit: cm
+    placeholder: "125.4"
+
+  - name: height_cm
+    label: Height
+    type: number
+    required: true
+    min: 0
+    step: 0.1
+    unit: cm
+    placeholder: "125.4"
+
+  - name: notes
+    label: Notes
+    type: textarea
+    required: false
+    placeholder: Optional observations…
+    rows: 3
+
