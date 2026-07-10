@@ -2,7 +2,7 @@
 {% block title %}Records · {{ settings.app.title }}{% endblock %}
 
 {% block content %}
-<section class="records-page">
+<section class="records-page" data-active-view="{{ active_view or '' }}">
   <div class="records-header">
     <div>
       <div class="eyebrow"><span></span> Dataset library</div>
@@ -16,11 +16,64 @@
   </div>
 
   <div class="records-toolbar">
-    <label class="search-box">
-      <svg viewBox="0 0 24 24"><path d="M10.5 4a6.5 6.5 0 1 1-4.1 11.5L3 19l-1.4-1.4L5 14.2A6.5 6.5 0 0 1 10.5 4Zm0 2a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9Z"/></svg>
-      <input id="record-search" type="search" placeholder="Search values or record ID…">
-    </label>
-    <span><strong id="visible-count">{{ records | length }}</strong> of {{ record_count }} records</span>
+    <div class="records-toolbar-primary">
+      <form class="records-search search-box" method="get" action="/records" data-records-search>
+        <input type="hidden" name="page" value="1">
+        <input type="hidden" name="per_page" value="{{ pagination.per_page }}">
+        <svg viewBox="0 0 24 24"><path d="M10.5 4a6.5 6.5 0 1 1-4.1 11.5L3 19l-1.4-1.4L5 14.2A6.5 6.5 0 0 1 10.5 4Zm0 2a4.5 4.5 0 1 0 0 9 4.5 4.5 4.5 0 0 0 0-9Z"/></svg>
+        <input id="record-search" type="search" placeholder="Search values or record ID…">
+        <input id="record-search-value" name="q" type="hidden" value="{{ active_search or '' }}">
+        <button class="search-submit" type="submit">Search</button>
+      </form>
+      {% if active_search %}
+        <a class="active-filter-clear active-search-clear" href="/records?page=1&per_page={{ pagination.per_page }}" aria-label="Clear search">
+          <span>{{ active_search }}</span>
+          <svg viewBox="0 0 24 24"><path d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4 6.4 5Z"/></svg>
+        </a>
+      {% endif %}
+      <a
+        class="view-filter-chip {{ 'active' if active_duplicates_view else '' }}"
+        href="/records?page=1&per_page={{ pagination.per_page }}&view={{ duplicates_view }}"
+        {% if active_duplicates_view %}aria-current="page"{% endif %}
+      >
+        <svg viewBox="0 0 24 24"><path d="M7 7V3h14v14h-4v4H3V7h4Zm2 0h8v8h2V5H9v2Zm-4 2v10h10V9H5Z"/></svg>
+        Duplicates
+      </a>
+      <form class="records-filter" method="get" action="/records" data-records-filter>
+        <input type="hidden" name="page" value="1">
+        <input type="hidden" name="per_page" value="{{ pagination.per_page }}">
+        <label class="filter-select" for="record-category">
+          <span>Class</span>
+          <div class="filter-select-wrap">
+            <select id="record-category" name="category" aria-label="Filter records by category">
+              <option value="">All records</option>
+              <option value="{{ no_class_filter }}" {% if active_category == no_class_filter %}selected{% endif %}>No class / needs category</option>
+              {% for value, label in field_options.get('category', {}).items() %}
+                <option value="{{ value }}" {% if active_category == value %}selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+            <svg viewBox="0 0 24 24"><path d="m7 9 5 5 5-5H7Z"/></svg>
+          </div>
+        </label>
+        {% if active_category %}
+          <a class="active-filter-clear" href="{{ pagination.clear_filter_url }}" aria-label="Clear category filter">
+            <span>{{ active_category_label }}</span>
+            <svg viewBox="0 0 24 24"><path d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4 6.4 5Z"/></svg>
+          </a>
+        {% endif %}
+      </form>
+    </div>
+    <div class="records-toolbar-summary" aria-live="polite">
+      <strong>{{ active_category_label }}</strong>
+      {% if active_search %}
+        <span>for</span>
+        <strong class="search-query">"{{ active_search }}"</strong>
+      {% endif %}
+      <span>showing</span>
+      <strong id="visible-count">{{ records | length }}</strong>
+      <span>on this page</span>
+      <small>{{ pagination.start_index }}-{{ pagination.end_index }} of {{ matching_record_count }}</small>
+    </div>
   </div>
 
   <div class="record-grid" id="record-grid">
@@ -28,6 +81,7 @@
       <article class="record-card" data-record-id="{{ record.id }}" data-search="{{ record.id }} {{ record['values'] | tojson | forceescape }}">
         {% set first_image = record['images'].values() | first %}
         {% set category_value = record['values'].get('category') %}
+        {% set duplicate_groups = duplicate_info_by_record.get(record.id, []) %}
         <div class="record-image">
           {% if first_image %}
             <img src="{{ first_image.url }}" alt="Captured object" loading="lazy">
@@ -41,9 +95,24 @@
               Needs category
             {% endif %}
           </span>
+          {% if duplicate_groups %}
+            <span class="record-duplicate-state">
+              {{ duplicate_groups | length }} duplicate match{% if duplicate_groups | length != 1 %}es{% endif %}
+            </span>
+          {% endif %}
         </div>
         <div class="record-body">
           <div class="record-time" data-date="{{ record.created_at }}">{{ record.created_at }}</div>
+          {% if duplicate_groups %}
+            <div class="duplicate-card-note">
+              <svg viewBox="0 0 24 24"><path d="M7 7V3h14v14h-4v4H3V7h4Zm2 0h8v8h2V5H9v2Zm-4 2v10h10V9H5Z"/></svg>
+              <div>
+                {% for group in duplicate_groups %}
+                  <span>{{ group.name }} · {{ group.count }} records</span>
+                {% endfor %}
+              </div>
+            </div>
+          {% endif %}
           <dl>
             {% for name, value in record['values'].items() %}
               {% if value is not none and value != '' %}
@@ -80,10 +149,31 @@
       </article>
     {% else %}
       <div class="empty-state">
-        <span class="camera-orbit"><svg viewBox="0 0 24 24"><path d="M4 7h3l1.3-2h7.4L17 7h3v12H4V7Zm8 9.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"/></svg></span>
-        <h2>No records yet</h2>
-        <p>Your first captured observation will appear here.</p>
-        <a class="button button-primary" href="/">Capture your first record</a>
+        {% if active_search %}
+          <span class="camera-orbit"><svg viewBox="0 0 24 24"><path d="M10.5 4a6.5 6.5 0 1 1-4.1 11.5L3 19l-1.4-1.4L5 14.2A6.5 6.5 0 0 1 10.5 4Zm0 2a4.5 4.5 0 1 0 0 9 4.5 4.5 4.5 0 0 0 0-9Z"/></svg></span>
+          <h2>No search results</h2>
+          <p>No records match "{{ active_search }}". Search checks all records, not just this page.</p>
+          <a class="button button-primary" href="/records?page=1&per_page={{ pagination.per_page }}">Clear search</a>
+        {% elif active_duplicates_view %}
+          <span class="camera-orbit"><svg viewBox="0 0 24 24"><path d="M7 7V3h14v14h-4v4H3V7h4Zm2 0h8v8h2V5H9v2Zm-4 2v10h10V9H5Z"/></svg></span>
+          <h2>No duplicate records</h2>
+          <p>No records currently share the same original image filename or pixel matrix.</p>
+          <a class="button button-primary" href="/records?page=1&per_page={{ pagination.per_page }}">Show all records</a>
+        {% elif record_count == 0 %}
+          <span class="camera-orbit"><svg viewBox="0 0 24 24"><path d="M4 7h3l1.3-2h7.4L17 7h3v12H4V7Zm8 9.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"/></svg></span>
+          <h2>No records yet</h2>
+          <p>Your first captured observation will appear here.</p>
+          <a class="button button-primary" href="/">Capture your first record</a>
+        {% else %}
+          <span class="camera-orbit"><svg viewBox="0 0 24 24"><path d="M4 5h16v2H4V5Zm3 6h10v2H7v-2Zm3 6h4v2h-4v-2Z"/></svg></span>
+          <h2>No records in this view</h2>
+          {% if active_category == no_class_filter %}
+            <p>Nice: every record currently has a category assigned.</p>
+          {% else %}
+            <p>No records are currently shown for {{ active_category_label }}.</p>
+          {% endif %}
+          <a class="button button-primary" href="/records">Show all records</a>
+        {% endif %}
       </div>
     {% endfor %}
   </div>
@@ -92,6 +182,45 @@
     <h2>No matching records</h2>
     <p>Try a different search phrase.</p>
   </div>
+
+  {% if pagination.total_pages > 1 %}
+    <nav class="pagination" aria-label="Records pagination">
+      <span class="pagination-status">Page {{ pagination.page }} of {{ pagination.total_pages }}</span>
+      <a
+        class="pagination-edge {{ '' if pagination.has_previous else 'pagination-disabled' }}"
+        href="{{ pagination.previous_url if pagination.has_previous else '#' }}"
+        {% if not pagination.has_previous %}aria-disabled="true" tabindex="-1"{% endif %}
+      >
+        <svg viewBox="0 0 24 24"><path d="m14.5 6 1.4 1.4L11.3 12l4.6 4.6-1.4 1.4-6-6 6-6Z"/></svg>
+        Previous
+      </a>
+
+      <ol class="pagination-pages">
+        {% for item in pagination.pages %}
+          <li>
+            {% if item.number %}
+              <a
+                class="pagination-page {{ 'active' if item.is_current else '' }}"
+                href="{{ item.url }}"
+                {% if item.is_current %}aria-current="page"{% endif %}
+              >{{ item.number }}</a>
+            {% else %}
+              <span class="pagination-ellipsis">…</span>
+            {% endif %}
+          </li>
+        {% endfor %}
+      </ol>
+
+      <a
+        class="pagination-edge {{ '' if pagination.has_next else 'pagination-disabled' }}"
+        href="{{ pagination.next_url if pagination.has_next else '#' }}"
+        {% if not pagination.has_next %}aria-disabled="true" tabindex="-1"{% endif %}
+      >
+        Next
+        <svg viewBox="0 0 24 24"><path d="m9.5 18-1.4-1.4 4.6-4.6-4.6-4.6L9.5 6l6 6-6 6Z"/></svg>
+      </a>
+    </nav>
+  {% endif %}
 </section>
 {% endblock %}
 

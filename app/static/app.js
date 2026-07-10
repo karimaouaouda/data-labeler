@@ -155,18 +155,35 @@ document.querySelectorAll(".record-time").forEach((element) => {
 });
 
 const search = document.querySelector("#record-search");
-search?.addEventListener("input", () => {
-  const query = search.value.trim().toLowerCase();
-  let visible = 0;
-  document.querySelectorAll(".record-card").forEach((card) => {
-    const matches = card.dataset.search.toLowerCase().includes(query);
-    card.hidden = !matches;
-    if (matches) visible += 1;
-  });
-  const count = document.querySelector("#visible-count");
-  if (count) count.textContent = String(visible);
-  const noResults = document.querySelector(".no-results");
-  if (noResults) noResults.hidden = visible !== 0;
+const searchValue = document.querySelector("#record-search-value");
+const recordsSearch = document.querySelector("[data-records-search]");
+
+if (search && searchValue) {
+  search.value = searchValue.value || "";
+  search.placeholder = "Search all records...";
+}
+
+recordsSearch?.addEventListener("submit", () => {
+  const query = search?.value.trim() || "";
+  if (searchValue) {
+    searchValue.value = query;
+    searchValue.disabled = !query;
+  }
+});
+
+const categoryFilter = document.querySelector("#record-category");
+const recordsFilter = document.querySelector("[data-records-filter]");
+recordsFilter?.addEventListener("submit", () => {
+  if (categoryFilter && !categoryFilter.value) {
+    categoryFilter.disabled = true;
+  }
+});
+categoryFilter?.addEventListener("change", () => {
+  if (categoryFilter.form?.requestSubmit) {
+    categoryFilter.form.requestSubmit();
+  } else {
+    categoryFilter.form?.submit();
+  }
 });
 
 const editDialog = document.querySelector("#edit-record-dialog");
@@ -266,6 +283,9 @@ document.querySelectorAll("[data-delete-record]").forEach((button) => {
       const count = document.querySelector("#visible-count");
       if (count) count.textContent = String(visible);
       toast("Record deleted", `Record ${recordId.slice(0, 8)} and its image were removed.`);
+      if (document.querySelector(".records-page")?.dataset.activeView === "duplicates") {
+        window.setTimeout(() => window.location.reload(), 450);
+      }
     } catch (error) {
       button.disabled = false;
       toast("Could not delete", error.message, "error");

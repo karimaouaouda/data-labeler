@@ -5,8 +5,30 @@ from pathlib import Path
 from threading import RLock
 from typing import Any, Protocol
 
-from sqlalchemy import ForeignKey, JSON, String, create_engine, func, select
+from sqlalchemy import ForeignKey, JSON, String, create_engine, func, or_, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship
+
+
+NO_CLASS_FILTER = "__no_class__"
+
+
+def _record_has_no_class(record: dict[str, Any]) -> bool:
+    value = record.get("values", {}).get("category")
+    return value is None or str(value).strip() == ""
+
+
+def _filter_by_category(
+    records: list[dict[str, Any]], category: str | None
+) -> list[dict[str, Any]]:
+    if not category:
+        return records
+    if category == NO_CLASS_FILTER:
+        return [record for record in records if _record_has_no_class(record)]
+    return [
+        record
+        for record in records
+        if record.get("values", {}).get("category") == category
+    ]
 
 
 class Storage(Protocol):
@@ -16,11 +38,13 @@ class Storage(Protocol):
         self, record_id: str, values: dict[str, Any], schema_version: int
     ) -> dict[str, Any] | None: ...
 
-    def list(self, limit: int = 200, offset: int = 0) -> list[dict[str, Any]]: ...
+    def list(
+        self, limit: int = 200, offset: int = 0, category: str | None = None
+    ) -> list[dict[str, Any]]: ...
 
     def get(self, record_id: str) -> dict[str, Any] | None: ...
 
-    def count(self) -> int: ...
+    def count(self, category: str | None = None) -> int: ...
 
     def delete(self, record_id: str) -> bool: ...
 
@@ -68,9 +92,12 @@ class JsonStorage:
                     return record
         return None
 
-    def list(self, limit: int = 200, offset: int = 0) -> list[dict[str, Any]]:
+    def list(
+        self, limit: int = 200, offset: int = 0, category: str | None = None
+    ) -> list[dict[str, Any]]:
         with self._lock:
             records = self._read()
+        records = _filter_by_category(records, category)
         records.reverse()
         return records[offset : offset + limit]
 
@@ -81,9 +108,10 @@ class JsonStorage:
                 None,
             )
 
-    def count(self) -> int:
+    def count(self, category: str | None = None) -> int:
         with self._lock:
-            return len(self._read())
+            records = self._read()
+        return len(_filter_by_category(records, category))
 
     def delete(self, record_id: str) -> bool:
         with self._lock:
@@ -197,14 +225,21 @@ class MySQLStorage:
             session.commit()
             return _model_to_record(model)
 
-    def list(self, limit: int = 200, offset: int = 0) -> list[dict[str, Any]]:
+    def list(
+        self, limit: int = 200, offset: int = 0, category: str | None = None
+    ) -> list[dict[str, Any]]:
         with Session(self.engine) as session:
-            models = session.scalars(
-                select(DatasetRecord)
-                .order_by(DatasetRecord.created_at.desc())
-                .limit(limit)
-                .offset(offset)
-            ).all()
+            query = select(DatasetRecord).order_by(DatasetRecord.created_at.desc())
+            if category == NO_CLASS_FILTER:
+                category_value = DatasetRecord.values["category"].as_string()
+                query = query.where(
+                    or_(category_value.is_(None), category_value == "")
+                )
+            elif category:
+                query = query.where(
+                    DatasetRecord.values["category"].as_string() == category
+                )
+            models = session.scalars(query.limit(limit).offset(offset)).all()
             return [_model_to_record(model) for model in models]
 
     def get(self, record_id: str) -> dict[str, Any] | None:
@@ -212,9 +247,19 @@ class MySQLStorage:
             model = session.get(DatasetRecord, record_id)
             return _model_to_record(model) if model else None
 
-    def count(self) -> int:
+    def count(self, category: str | None = None) -> int:
         with Session(self.engine) as session:
-            return int(session.scalar(select(func.count(DatasetRecord.id))) or 0)
+            query = select(func.count(DatasetRecord.id))
+            if category == NO_CLASS_FILTER:
+                category_value = DatasetRecord.values["category"].as_string()
+                query = query.where(
+                    or_(category_value.is_(None), category_value == "")
+                )
+            elif category:
+                query = query.where(
+                    DatasetRecord.values["category"].as_string() == category
+                )
+            return int(session.scalar(query) or 0)
 
     def delete(self, record_id: str) -> bool:
         with Session(self.engine) as session:

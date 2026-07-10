@@ -9,3 +9,6 @@ data/images/*
 !data/images/.gitkeep
 data/records.json
 data/*.tmp
+
+datasets/*
+*.zip

@@ -125,7 +125,8 @@ Image binaries remain in `media_dir`, which keeps the database compact and makes
 
 - `GET /api/schema`
 - `POST /api/records` using `multipart/form-data`
-- `GET /api/records`
+- `GET /api/records` with optional `category`, `q`, or `view=duplicates` query filtering
+  - `view=duplicates` finds records that share an image original filename or the same decoded pixel matrix.
 - `GET /api/records/{id}`
 - `PATCH /api/records/{id}` using `multipart/form-data`
 - `DELETE /api/records/{id}`
